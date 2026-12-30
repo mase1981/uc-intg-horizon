@@ -221,6 +221,7 @@ class HorizonMediaPlayer(MediaPlayer):
                     success = await self._horizon_device.seek(self._device_id, position)
                     if success:
                         self.attributes[Attributes.MEDIA_POSITION] = position
+                        self._send_changed_attributes(resend_position=True)
                     return StatusCodes.OK if success else StatusCodes.SERVER_ERROR
                 return StatusCodes.BAD_REQUEST
 
@@ -469,7 +470,15 @@ class HorizonMediaPlayer(MediaPlayer):
         start_time = effective.get("start_time")
         end_time = effective.get("end_time")
 
-        if start_time and end_time:
+        playback = (
+            self._horizon_device.playback_position(device_state)
+            if device_state.get("position") is not None and not self._pending_channel
+            else None
+        )
+        if playback:
+            self.attributes[Attributes.MEDIA_POSITION] = playback[0]
+            self.attributes[Attributes.MEDIA_DURATION] = playback[1]
+        elif start_time and end_time:
             pos, dur = self._horizon_device.calculate_position_duration(
                 start_time, end_time
             )
@@ -492,7 +501,9 @@ class HorizonMediaPlayer(MediaPlayer):
         for sensor in self._sensors:
             await sensor.update_state(sensor_state)
 
-    def _send_changed_attributes(self, force: bool = False) -> None:
+    def _send_changed_attributes(
+        self, force: bool = False, resend_position: bool = False
+    ) -> None:
         if force:
             changed = dict(self.attributes)
         else:
@@ -506,7 +517,7 @@ class HorizonMediaPlayer(MediaPlayer):
 
             # Position drifts on every device callback; only resend when it
             # moved noticeably or something else changed (seek, pause, metadata)
-            if set(changed) == {Attributes.MEDIA_POSITION}:
+            if set(changed) == {Attributes.MEDIA_POSITION} and not resend_position:
                 last_pos = self._last_sent_attributes.get(Attributes.MEDIA_POSITION) or 0
                 new_pos = changed[Attributes.MEDIA_POSITION] or 0
                 if abs(new_pos - last_pos) < POSITION_RESEND_THRESHOLD:

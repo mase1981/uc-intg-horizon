@@ -11,6 +11,7 @@ import asyncio
 import logging
 import os
 import ssl
+import time
 from datetime import datetime
 from typing import Any
 
@@ -342,6 +343,8 @@ class HorizonDevice(ExternalClientDevice):
                 "end_time": None,
                 "position": None,
                 "duration": None,
+                "speed": None,
+                "last_position_update": None,
                 "paused": False,
             }
 
@@ -355,6 +358,10 @@ class HorizonDevice(ExternalClientDevice):
                 result["end_time"] = getattr(state, "end_time", None)
                 result["position"] = getattr(state, "position", None)
                 result["duration"] = getattr(state, "duration", None)
+                result["speed"] = getattr(state, "speed", None)
+                result["last_position_update"] = getattr(
+                    state, "last_position_update", None
+                )
                 result["paused"] = getattr(state, "paused", False)
 
             return result
@@ -444,7 +451,8 @@ class HorizonDevice(ExternalClientDevice):
         if not device:
             return False
         try:
-            await device.set_player_position(position_seconds)
+            # lghorizon passes relativePosition to the box in milliseconds
+            await device.set_player_position(int(position_seconds) * 1000)
             return True
         except Exception as err:
             _LOG.error("Seek failed for %s: %s", device_id, err)
@@ -521,7 +529,7 @@ class HorizonDevice(ExternalClientDevice):
             return False
 
     async def get_channels(self) -> list[dict[str, str]]:
-        if not self._api:
+        if not self._api or not self.check_client_connected():
             return []
         try:
             channels = await self._api.get_profile_channels()
@@ -531,6 +539,38 @@ class HorizonDevice(ExternalClientDevice):
             return []
 
     # -- Position/duration calculation -----------------------------------------
+
+    @staticmethod
+    def playback_position(
+        state: dict[str, Any], now: float | None = None
+    ) -> tuple[int, int] | None:
+        """Position/duration (seconds) of what the box is actually playing.
+
+        Uses the position the box reported, advanced by the elapsed time at the
+        reported speed (frozen while paused). None when the box reported none.
+        """
+        position = state.get("position")
+        if position is None:
+            return None
+
+        duration = state.get("duration")
+        if duration is None:
+            _, duration = HorizonDevice.calculate_position_duration(
+                state.get("start_time"), state.get("end_time")
+            )
+        duration = max(0, int(duration or 0))
+
+        pos = float(position)
+        speed = state.get("speed")
+        updated = state.get("last_position_update")
+        if speed and updated and not state.get("paused"):
+            elapsed = max(0.0, (time.time() if now is None else now) - float(updated))
+            pos += elapsed * speed
+
+        pos = max(0.0, pos)
+        if duration:
+            pos = min(pos, float(duration))
+        return int(pos), duration
 
     @staticmethod
     def calculate_position_duration(
