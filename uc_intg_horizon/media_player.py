@@ -64,6 +64,7 @@ FEATURES = [
     Features.MEDIA_ARTIST,
     Features.MEDIA_IMAGE_URL,
     Features.MEDIA_POSITION,
+    Features.MEDIA_DURATION,
     Features.SEEK,
     Features.PLAY_MEDIA,
     Features.BROWSE_MEDIA,
