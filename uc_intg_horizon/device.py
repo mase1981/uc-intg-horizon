@@ -350,6 +350,11 @@ class HorizonDevice(ExternalClientDevice):
 
             if state:
                 result["channel"] = getattr(state, "channel_name", None)
+                if not result["channel"]:
+                    # lghorizon's Replay state carries only the channel id
+                    channel_id = getattr(state, "channel_id", None)
+                    channel = (device._channels or {}).get(channel_id) if channel_id else None
+                    result["channel"] = getattr(channel, "title", None)
                 result["media_title"] = (
                     getattr(state, "show_title", None) or getattr(state, "title", None)
                 )
